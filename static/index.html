@@ -147,7 +147,7 @@ function render() {
       <button class="act" id="shuffle">Blanda</button>
       <button class="act" id="clear" ${sel.size ? '' : 'disabled'}>Avmarkera</button>
       <button class="act primary" id="submit" ${sel.size === 4 ? '' : 'disabled'}>Skicka</button>
-      ${P.max_mistakes == null ? '<button class="act" id="giveup">Ge upp</button>' : ''}</div>`;
+      ${P.give_up ? '<button class="act" id="giveup">Ge upp</button>' : ''}</div>`;
   } else {
     const won = S.status === 'won';
     const headline = won ? (S.mistakes === 0 ? 'Felfritt!' : S.mistakes === 1 ? 'Snyggt!' : 'Klart!') : 'Nästa gång!';

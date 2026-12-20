@@ -109,6 +109,7 @@ function edit(p) {
       <div><label for="title">Titel (valfri)</label><input id="title" value="${esc(p?.title)}" placeholder="t.ex. Julspecial"></div>
     </div>
     <label class="check"><input id="unlimited" type="checkbox" ${p?.unlimited ? 'checked' : ''}> Obegränsat antal försök <span class="hint">(annars fyra misstag)</span></label>
+    <label class="check" style="margin-left:26px"><input id="giveup" type="checkbox" ${p?.give_up === false ? '' : 'checked'}> Visa Ge upp-knappen <span class="hint">(spelaren kan visa svaren)</span></label>
     <details ${p ? '' : 'open'}><summary>Klistra in alla fyra grupperna på en gång</summary>
       <textarea id="paste" placeholder="Fiskar: gädda, abborre, gös, mört&#10;Kortspel: vändtia, chicago, plump, kasino&#10;…  (en grupp per rad, lättast först)"></textarea>
       <div class="row" style="margin:6px 0 12px"><button id="fill">Fyll i</button><span class="hint">Format: <code>Gruppnamn: ord, ord, ord, ord</code></span></div>
@@ -137,12 +138,15 @@ function edit(p) {
     });
     $('#err').textContent = '';
   };
+  const syncGiveUp = () => { $('#giveup').disabled = !$('#unlimited').checked; $('#giveup').parentElement.style.opacity = $('#unlimited').checked ? 1 : .4; };
+  $('#unlimited').onchange = syncGiveUp; syncGiveUp();
   $('#cancel').onclick = showList;
   $('#save').onclick = async () => {
     const body = {
       date: $('#date').value || null,
       title: $('#title').value,
       unlimited: $('#unlimited').checked,
+      give_up: $('#giveup').checked,
       groups: [...document.querySelectorAll('.group')].map(b => ({
         level: Number(b.dataset.level),
         name: b.querySelector('.gname').value,

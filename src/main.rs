@@ -42,7 +42,14 @@ struct Puzzle {
     /// Obegränsat antal misstag i stället för fyra.
     #[serde(default)]
     unlimited: bool,
+    /// Visa Ge upp-knappen när försöken är obegränsade.
+    #[serde(default = "yes")]
+    give_up: bool,
     groups: Vec<Group>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -190,6 +197,7 @@ struct PlayPuzzle {
     words: Vec<String>,
     /// `None` när gåtan har obegränsat antal försök.
     max_mistakes: Option<u8>,
+    give_up: bool,
     /// Sant när admin förhandsgranskar ett utkast eller en kommande gåta.
     preview: bool,
 }
@@ -233,6 +241,7 @@ async fn get_puzzle(
         title: p.title.clone(),
         words,
         max_mistakes: (!p.unlimited).then_some(MAX_MISTAKES),
+        give_up: p.unlimited && p.give_up,
         preview: !is_public(&p),
     }))
 }
@@ -407,6 +416,8 @@ struct PuzzleIn {
     title: String,
     #[serde(default)]
     unlimited: bool,
+    #[serde(default = "yes")]
+    give_up: bool,
     groups: Vec<Group>,
 }
 
@@ -449,6 +460,7 @@ fn clean(input: PuzzleIn) -> ApiResult<PuzzleIn> {
         date: input.date,
         title: input.title.trim().to_string(),
         unlimited: input.unlimited,
+        give_up: input.give_up,
         groups,
     })
 }
@@ -484,6 +496,7 @@ async fn admin_create(
         date: input.date,
         title: input.title,
         unlimited: input.unlimited,
+        give_up: input.give_up,
         groups: input.groups,
     };
     store.next_id += 1;
@@ -514,6 +527,7 @@ async fn admin_update(
         date: input.date,
         title: input.title,
         unlimited: input.unlimited,
+        give_up: input.give_up,
         groups: input.groups,
     };
     let old = std::mem::replace(&mut store.puzzles[i], new.clone());
