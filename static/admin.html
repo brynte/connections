@@ -115,7 +115,7 @@ function edit(p) {
     <label class="check"><input id="unlimited" type="checkbox" ${p?.unlimited ? 'checked' : ''}> Obegränsat antal försök <span class="hint">(annars fyra misstag)</span></label>
     <label class="check" style="margin-left:26px"><input id="giveup" type="checkbox" ${p?.give_up === false ? '' : 'checked'}> Visa Ge upp-knappen <span class="hint">(spelaren kan visa svaren)</span></label>
     <div class="row" style="margin:0 0 14px"><label for="order" style="margin:0;font-size:15px;color:var(--ink)">Ordning när spelet är klart</label>
-      <select id="order"><option value="found">Som spelaren hittade grupperna</option><option value="custom" ${p?.reveal_order ? 'selected' : ''}>Egen ordning</option></select></div>
+      <select id="order"><option value="level">Svårighetsordning (lättast först)</option><option value="found" ${p?.reveal_found ? 'selected' : ''}>Som spelaren hittade grupperna</option><option value="custom" ${!p?.reveal_found && p?.reveal_order ? 'selected' : ''}>Egen ordning</option></select></div>
     <details ${p ? '' : 'open'}><summary>Klistra in alla fyra grupperna på en gång</summary>
       <textarea id="paste" placeholder="Fiskar: gädda, abborre, gös, mört&#10;Kortspel: vändtia, chicago, plump, kasino&#10;…  (en grupp per rad, lättast först)"></textarea>
       <div class="row" style="margin:6px 0 12px"><button id="fill">Fyll i</button><span class="hint">Format: <code>Gruppnamn: ord, ord, ord, ord</code></span></div>
@@ -160,6 +160,7 @@ function edit(p) {
         ? [...document.querySelectorAll('.group')].map(b => [Number(b.querySelector('.posv').value), Number(b.dataset.level)])
             .sort((a, b) => a[0] - b[0]).map(x => x[1])
         : null,
+      reveal_found: $('#order').value === 'found',
       groups: [...document.querySelectorAll('.group')].map(b => ({
         level: Number(b.dataset.level),
         name: b.querySelector('.gname').value,

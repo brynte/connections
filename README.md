@@ -8,7 +8,7 @@ Gåtorna läggs in för hand på `/admin`.
 - Admin: `/admin`, lösenordet är `ADMIN_PASSWORD`. En gåta utan datum är ett utkast och syns bara
   för admin (förhandsgranska via länken i editorn). En gåta med framtida datum publiceras den dagen.
 - Varje gåta har fyra misstag, eller (kryssruta i editorn) obegränsat antal försök, med eller utan en Ge upp-knapp som visar svaren.
-- När spelet är slut visas grupperna i den ordning spelaren hittade dem, eller i en egen ordning per gåta.
+- När spelet är slut visas grupperna i svårighetsordning, eller (val per gåta) som spelaren hittade dem eller i en egen ordning.
 - Gåtorna sparas i `DATA_FILE` (JSON, standard `data/puzzles.json`). Rätta svar skickas inte till
   webbläsaren förrän spelet är slut; gissningar kontrolleras av servern.
 

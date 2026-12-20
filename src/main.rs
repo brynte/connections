@@ -46,9 +46,12 @@ struct Puzzle {
     #[serde(default = "yes")]
     give_up: bool,
     /// Nivåerna i den ordning grupperna visas när spelet är slut;
-    /// `None` = i den ordning spelaren hittade dem.
+    /// `None` = svårighetsordning (1–4).
     #[serde(default)]
     reveal_order: Option<Vec<u8>>,
+    /// Visa grupperna i den ordning spelaren hittade dem i stället.
+    #[serde(default)]
+    reveal_found: bool,
     groups: Vec<Group>,
 }
 
@@ -202,6 +205,7 @@ struct PlayPuzzle {
     /// `None` när gåtan har obegränsat antal försök.
     max_mistakes: Option<u8>,
     give_up: bool,
+    /// `None` = i den ordning spelaren hittade grupperna.
     reveal_order: Option<Vec<u8>>,
     /// Sant när admin förhandsgranskar ett utkast eller en kommande gåta.
     preview: bool,
@@ -247,7 +251,8 @@ async fn get_puzzle(
         words,
         max_mistakes: (!p.unlimited).then_some(MAX_MISTAKES),
         give_up: p.unlimited && p.give_up,
-        reveal_order: p.reveal_order.clone(),
+        reveal_order: (!p.reveal_found)
+            .then(|| p.reveal_order.clone().unwrap_or_else(|| vec![1, 2, 3, 4])),
         preview: !is_public(&p),
     }))
 }
@@ -425,9 +430,12 @@ struct PuzzleIn {
     #[serde(default = "yes")]
     give_up: bool,
     /// Nivåerna i den ordning grupperna visas när spelet är slut;
-    /// `None` = i den ordning spelaren hittade dem.
+    /// `None` = svårighetsordning (1–4).
     #[serde(default)]
     reveal_order: Option<Vec<u8>>,
+    /// Visa grupperna i den ordning spelaren hittade dem i stället.
+    #[serde(default)]
+    reveal_found: bool,
     groups: Vec<Group>,
 }
 
@@ -481,6 +489,7 @@ fn clean(input: PuzzleIn) -> ApiResult<PuzzleIn> {
         unlimited: input.unlimited,
         give_up: input.give_up,
         reveal_order: input.reveal_order,
+        reveal_found: input.reveal_found,
         groups,
     })
 }
@@ -518,6 +527,7 @@ async fn admin_create(
         unlimited: input.unlimited,
         give_up: input.give_up,
         reveal_order: input.reveal_order,
+        reveal_found: input.reveal_found,
         groups: input.groups,
     };
     store.next_id += 1;
@@ -550,6 +560,7 @@ async fn admin_update(
         unlimited: input.unlimited,
         give_up: input.give_up,
         reveal_order: input.reveal_order,
+        reveal_found: input.reveal_found,
         groups: input.groups,
     };
     let old = std::mem::replace(&mut store.puzzles[i], new.clone());
