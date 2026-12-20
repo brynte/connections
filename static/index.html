@@ -124,7 +124,7 @@ function render() {
   let h = '';
   if (P.preview) h += `<div class="preview">Förhandsgranskning – gåtan är inte publicerad än. <a href="#" id="reset">Börja om</a></div>`;
   h += '<div id="board">';
-  for (const grp of S.solved) {
+  for (const grp of shownGroups()) {
     h += `<div class="solved lv${grp.level}${grp.missed ? ' missed' : ''}"><div class="name">${esc(grp.name)}</div><div class="words">${grp.words.map(esc).join(', ')}</div></div>`;
   }
   for (let r = 0; r < S.order.length; r += 4) {
@@ -167,6 +167,12 @@ function render() {
   on('share', share);
   on('giveup', giveUp);
   on('reset', e => { e.preventDefault(); localStorage.removeItem(key(P.id)); location.reload(); });
+}
+
+// När spelet är slut visas grupperna i adminens ordning, om en sådan är vald.
+function shownGroups() {
+  if (S.status === 'playing' || !P.reveal_order) return S.solved;
+  return [...S.solved].sort((a, b) => P.reveal_order.indexOf(a.level) - P.reveal_order.indexOf(b.level));
 }
 
 function shuffle(a) {

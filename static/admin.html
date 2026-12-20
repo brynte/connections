@@ -38,6 +38,9 @@
   .hint { font-size: 13px; color: var(--muted); }
   label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); margin: 0 0 14px; cursor: pointer; }
   label.check input { width: auto; margin: 0; }
+  select { font: inherit; padding: 6px 8px; border: 1px solid #cfc4b0; border-radius: 8px; background: #fff; }
+  label.pos { margin: 0; color: var(--ink); }
+  label.pos[hidden] { display: none; }
   @media (max-width: 560px) { .meta { grid-template-columns: 1fr; } .group .words { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
@@ -102,6 +105,7 @@ function edit(p) {
     if (!last || last < today()) return today();
     const d = new Date(last + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10);
   };
+  const posOf = level => p?.reveal_order ? p.reveal_order.indexOf(level) + 1 : level;
   const g = p ? p.groups : [1, 2, 3, 4].map(level => ({ level, name: '', words: ['', '', '', ''] }));
   $('#app').innerHTML = `<div class="card">
     <div class="meta">
@@ -110,12 +114,15 @@ function edit(p) {
     </div>
     <label class="check"><input id="unlimited" type="checkbox" ${p?.unlimited ? 'checked' : ''}> Obegränsat antal försök <span class="hint">(annars fyra misstag)</span></label>
     <label class="check" style="margin-left:26px"><input id="giveup" type="checkbox" ${p?.give_up === false ? '' : 'checked'}> Visa Ge upp-knappen <span class="hint">(spelaren kan visa svaren)</span></label>
+    <div class="row" style="margin:0 0 14px"><label for="order" style="margin:0;font-size:15px;color:var(--ink)">Ordning när spelet är klart</label>
+      <select id="order"><option value="found">Som spelaren hittade grupperna</option><option value="custom" ${p?.reveal_order ? 'selected' : ''}>Egen ordning</option></select></div>
     <details ${p ? '' : 'open'}><summary>Klistra in alla fyra grupperna på en gång</summary>
       <textarea id="paste" placeholder="Fiskar: gädda, abborre, gös, mört&#10;Kortspel: vändtia, chicago, plump, kasino&#10;…  (en grupp per rad, lättast först)"></textarea>
       <div class="row" style="margin:6px 0 12px"><button id="fill">Fyll i</button><span class="hint">Format: <code>Gruppnamn: ord, ord, ord, ord</code></span></div>
     </details>
     ${g.map((grp, i) => `<div class="group lv${grp.level}" data-level="${grp.level}">
-      <label>${levelNames[grp.level]}</label>
+      <div class="row" style="justify-content:space-between"><label>${levelNames[grp.level]}</label>
+        <label class="pos">Plats <select class="posv">${[1, 2, 3, 4].map(n => `<option ${posOf(grp.level) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <input class="gname" value="${esc(grp.name)}" placeholder="Vad har orden gemensamt?">
       <div class="words">${grp.words.map(w => `<input class="w" value="${esc(w)}" placeholder="ord">`).join('')}</div></div>`).join('')}
     <div class="err" id="err"></div>
@@ -140,6 +147,8 @@ function edit(p) {
   };
   const syncGiveUp = () => { $('#giveup').disabled = !$('#unlimited').checked; $('#giveup').parentElement.style.opacity = $('#unlimited').checked ? 1 : .4; };
   $('#unlimited').onchange = syncGiveUp; syncGiveUp();
+  const syncOrder = () => document.querySelectorAll('.pos').forEach(e => e.hidden = $('#order').value !== 'custom');
+  $('#order').onchange = syncOrder; syncOrder();
   $('#cancel').onclick = showList;
   $('#save').onclick = async () => {
     const body = {
@@ -147,6 +156,10 @@ function edit(p) {
       title: $('#title').value,
       unlimited: $('#unlimited').checked,
       give_up: $('#giveup').checked,
+      reveal_order: $('#order').value === 'custom'
+        ? [...document.querySelectorAll('.group')].map(b => [Number(b.querySelector('.posv').value), Number(b.dataset.level)])
+            .sort((a, b) => a[0] - b[0]).map(x => x[1])
+        : null,
       groups: [...document.querySelectorAll('.group')].map(b => ({
         level: Number(b.dataset.level),
         name: b.querySelector('.gname').value,
