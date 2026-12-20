@@ -1,0 +1,17 @@
+# systemd-tjänst på Pi:n; installeras av pi-install.sh.
+[Unit]
+Description=Fyrklang ordspel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=brynte
+WorkingDirectory=/home/brynte/fyrklang
+EnvironmentFile=/home/brynte/fyrklang/.env
+Environment=TZ=Europe/Stockholm
+ExecStart=/home/brynte/fyrklang/bin/fyrklang
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

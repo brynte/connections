@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fyrklang</title>
+<style>
+  :root {
+    --bg: #faf6ef; --ink: #2b2925; --muted: #7a7266; --tile: #ebe3d4; --tile-hover: #e2d8c5;
+    --sel: #3b3833; --l1: #b5c99a; --l2: #f4a261; --l3: #e76f51; --l4: #264653;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 600px; margin: 0 auto; padding: 20px 14px 60px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .logo { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 34px; height: 34px; }
+  .logo i { border-radius: 5px; }
+  .logo i:nth-child(1) { background: var(--l1); } .logo i:nth-child(2) { background: var(--l2); }
+  .logo i:nth-child(3) { background: var(--l3); } .logo i:nth-child(4) { background: var(--l4); }
+  h1 { font-size: 28px; margin: 0; letter-spacing: -0.5px; }
+  .sub { color: var(--muted); margin: 0 0 18px; font-size: 15px; }
+  .sub b { color: var(--ink); font-weight: 600; }
+  .preview { background: #fff3c4; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
+  #board { display: grid; gap: 8px; }
+  .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .tile { border: 0; border-radius: 14px; background: var(--tile); color: var(--ink);
+    font: inherit; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+    aspect-ratio: 1.45; padding: 4px; min-width: 0; cursor: pointer; font-size: clamp(11px, 3.4vw, 17px);
+    overflow-wrap: anywhere; transition: background .12s, transform .12s; user-select: none; }
+  .tile:hover { background: var(--tile-hover); }
+  .tile.sel { background: var(--sel); color: #fff; }
+  .tile.long { font-size: clamp(9px, 2.6vw, 13px); }
+  .tile.hop { animation: hop .3s ease; }
+  .tile.shake { animation: shake .35s ease; }
+  @keyframes hop { 50% { transform: translateY(-7px); } }
+  @keyframes shake { 20%,60% { transform: translateX(-5px); } 40%,80% { transform: translateX(5px); } }
+  .solved { border-radius: 14px; padding: 14px 10px; text-align: center; animation: pop .35s ease;
+    min-height: calc((min(600px, 100vw) - 28px - 24px) / 4 / 1.45); display: flex; flex-direction: column; justify-content: center; }
+  .solved .name { font-weight: 800; text-transform: uppercase; letter-spacing: .5px; font-size: 15px; }
+  .solved .words { margin-top: 3px; font-size: 15px; }
+  .solved.missed { opacity: .75; }
+  .lv1 { background: var(--l1); } .lv2 { background: var(--l2); }
+  .lv3 { background: var(--l3); color: #fff; } .lv4 { background: var(--l4); color: #fff; }
+  @keyframes pop { from { transform: scale(.92); opacity: 0; } }
+  .lives { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 18px 0 14px; color: var(--muted); font-size: 15px; }
+  .lives span { width: 13px; height: 13px; border-radius: 50%; background: var(--l4); display: inline-block; transition: opacity .3s; }
+  .lives span.gone { opacity: .15; }
+  .buttons { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  button.act { font: inherit; font-weight: 600; font-size: 15px; padding: 11px 20px; border-radius: 999px;
+    border: 2px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+  button.act.primary { background: var(--ink); color: var(--bg); }
+  button.act:disabled { opacity: .35; cursor: default; }
+  #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--ink); color: #fff;
+    padding: 10px 18px; border-radius: 10px; font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
+  #toast.show { opacity: 1; }
+  .end { text-align: center; margin: 22px 0 6px; }
+  .end h2 { margin: 0 0 6px; font-size: 22px; }
+  .end .grid { font-size: 20px; line-height: 1.15; letter-spacing: 2px; margin: 10px 0; }
+  .archive { margin-top: 40px; border-top: 1px solid #e2d8c5; padding-top: 16px; }
+  .archive h3 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 0 0 8px; }
+  .archive a { display: flex; justify-content: space-between; padding: 8px 4px; color: var(--ink); text-decoration: none; border-bottom: 1px solid #efe8db; }
+  .archive a:hover { background: #f3ede2; }
+  .archive a.current { font-weight: 700; }
+  .archive .st { color: var(--muted); font-size: 14px; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header><div class="logo"><i></i><i></i><i></i><i></i></div><h1>Fyrklang</h1></header>
+  <p class="sub" id="sub">Hitta fyra grupper om fyra ord som hör ihop.</p>
+  <div id="game"></div>
+  <div class="archive" id="archive" hidden><h3>Alla gåtor</h3><div id="list"></div></div>
+</main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key = id => 'fyrklang:' + id;
+const months = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const fmtDate = d => { if (!d) return 'Utkast'; const [y,m,dd] = d.split('-').map(Number); return `${dd} ${months[m-1]} ${y}`; };
+const norm = w => w.trim().toLowerCase();
+const emoji = ['', '🟩', '🟧', '🟥', '🟦'];
+
+let P = null;      // gåtan från servern
+let S = null;      // spelläget: {order, solved, mistakes, guesses, status, levels}
+let sel = new Set();
+let busy = false;
+
+function toast(msg, ms = 1600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function saveState() { localStorage.setItem(key(P.id), JSON.stringify(S)); }
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) } : {});
+  if (!r.ok) throw new Error(await r.text() || r.statusText);
+  return r.json();
+}
+
+async function load() {
+  const id = new URLSearchParams(location.search).get('p');
+  try {
+    P = await api('/api/puzzle' + (id ? '?id=' + encodeURIComponent(id) : ''));
+  } catch (e) {
+    $('#game').innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+    loadArchive(); return;
+  }
+  const saved = JSON.parse(localStorage.getItem(key(P.id)) || 'null');
+  const valid = saved && Array.isArray(saved.order) &&
+    [...saved.order, ...saved.solved.flatMap(g => g.words)].map(norm).sort().join('|') === P.words.map(norm).sort().join('|');
+  S = valid ? saved : { order: P.words, solved: [], mistakes: 0, guesses: [], status: 'playing' };
+  const title = P.title ? `<b>${esc(P.title)}</b> · ` : '';
+  $('#sub').innerHTML = `${title}${fmtDate(P.date)}`;
+  render();
+  loadArchive();
+}
+
+function render() {
+  const g = $('#game');
+  let h = '';
+  if (P.preview) h += `<div class="preview">Förhandsgranskning – gåtan är inte publicerad än. <a href="#" id="reset">Börja om</a></div>`;
+  h += '<div id="board">';
+  for (const grp of S.solved) {
+    h += `<div class="solved lv${grp.level}${grp.missed ? ' missed' : ''}"><div class="name">${esc(grp.name)}</div><div class="words">${grp.words.map(esc).join(', ')}</div></div>`;
+  }
+  for (let r = 0; r < S.order.length; r += 4) {
+    h += '<div class="row">';
+    for (const w of S.order.slice(r, r + 4)) {
+      const long = w.length > 9 ? ' long' : '';
+      h += `<button class="tile${sel.has(w) ? ' sel' : ''}${long}" data-w="${esc(w)}">${esc(w)}</button>`;
+    }
+    h += '</div>';
+  }
+  h += '</div>';
+  if (S.status === 'playing') {
+    const left = P.max_mistakes - S.mistakes;
+    h += `<div class="lives">Misstag kvar: ${[...Array(P.max_mistakes)].map((_, i) => `<span class="${i < left ? '' : 'gone'}"></span>`).join('')}</div>`;
+    h += `<div class="buttons">
+      <button class="act" id="shuffle">Blanda</button>
+      <button class="act" id="clear" ${sel.size ? '' : 'disabled'}>Avmarkera</button>
+      <button class="act primary" id="submit" ${sel.size === 4 ? '' : 'disabled'}>Skicka</button></div>`;
+  } else {
+    const won = S.status === 'won';
+    const headline = won ? (S.mistakes === 0 ? 'Felfritt!' : S.mistakes === 1 ? 'Snyggt!' : 'Klart!') : 'Nästa gång!';
+    const grid = resultRows().join('<br>');
+    h += `<div class="end"><h2>${headline}</h2>
+      <div>${won ? `Du hittade alla grupper med ${S.mistakes} misstag.` : 'Grupperna du inte hann hitta visas ovan.'}</div>
+      <div class="grid">${grid}</div>
+      <button class="act" id="share">Dela resultat</button></div>`;
+  }
+  g.innerHTML = h;
+
+  g.querySelectorAll('.tile').forEach(b => b.onclick = () => toggle(b.dataset.w));
+  const on = (id, f) => { const e = $('#' + id); if (e) e.onclick = f; };
+  on('shuffle', () => { S.order = shuffle(S.order); saveState(); render(); });
+  on('clear', () => { sel.clear(); render(); });
+  on('submit', submit);
+  on('share', share);
+  on('reset', e => { e.preventDefault(); localStorage.removeItem(key(P.id)); location.reload(); });
+}
+
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function toggle(w) {
+  if (S.status !== 'playing' || busy) return;
+  if (sel.has(w)) sel.delete(w);
+  else if (sel.size < 4) sel.add(w);
+  render();
+}
+
+function tilesFor(words) {
+  return [...document.querySelectorAll('.tile')].filter(b => words.includes(b.dataset.w));
+}
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function submit() {
+  if (sel.size !== 4 || busy) return;
+  const words = [...sel];
+  const k = words.map(norm).sort().join('|');
+  if (S.guesses.includes(k)) { toast('Det har du redan gissat'); return; }
+  busy = true;
+  try {
+    const tiles = tilesFor(words);
+    for (const [i, t] of tiles.entries()) { setTimeout(() => t.classList.add('hop'), i * 70); }
+    const res = await api(`/api/puzzle/${P.id}/guess`, { words });
+    await wait(450);
+    S.guesses.push(k);
+    if (res.result === 'correct') {
+      S.solved.push(res.group);
+      S.order = S.order.filter(w => !words.includes(w));
+      sel.clear();
+      if (!S.order.length) { S.status = 'won'; }
+    } else {
+      tiles.forEach(t => { t.classList.remove('hop'); void t.offsetWidth; t.classList.add('shake'); });
+      await wait(380);
+      S.mistakes++;
+      toast(res.result === 'one_away' ? 'Ett ord från!' : 'Inte riktigt');
+      if (S.mistakes >= P.max_mistakes) await lose();
+    }
+    if (S.status !== 'playing') await finish();
+    saveState();
+    render();
+  } catch (e) {
+    toast(e.message);
+  } finally { busy = false; }
+}
+
+async function lose() {
+  S.order = [];
+  S.status = 'lost';
+  sel.clear();
+}
+
+// När spelet är slut: hämta grupperna, visa de missade och kom ihåg varje ords nivå.
+async function finish() {
+  const groups = await api(`/api/puzzle/${P.id}/reveal`, {});
+  const found = new Set(S.solved.map(g => g.level));
+  for (const g of groups) if (!found.has(g.level)) S.solved.push({ ...g, missed: true });
+  S.levels = {};
+  for (const g of groups) for (const w of g.words) S.levels[norm(w)] = g.level;
+}
+
+function resultRows() {
+  return S.guesses.map(k => k.split('|').map(w => emoji[(S.levels || {})[w]] || '⬜').join(''));
+}
+
+async function share() {
+  const text = `Fyrklang ${P.title || fmtDate(P.date)}\n${resultRows().join('\n')}\n${location.origin}/?p=${P.id}`;
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); toast('Kopierat!'); }
+  } catch {}
+}
+
+async function loadArchive() {
+  let list = [];
+  try { list = await api('/api/puzzles'); } catch { return; }
+  if (!list.length) return;
+  $('#archive').hidden = false;
+  $('#list').innerHTML = list.map(p => {
+    const s = JSON.parse(localStorage.getItem(key(p.id)) || 'null');
+    const st = !s ? '' : s.status === 'won' ? 'Löst' : s.status === 'lost' ? 'Ej löst' : 'Påbörjad';
+    const cur = P && P.id === p.id ? ' current' : '';
+    return `<a class="${cur}" href="/?p=${p.id}"><span>${esc(p.title || fmtDate(p.date))}${p.title ? ` <span class="st">· ${fmtDate(p.date)}</span>` : ''}</span><span class="st">${st}</span></a>`;
+  }).join('');
+}
+
+load();
+</script>
+</body>
+</html>

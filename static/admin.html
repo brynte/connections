@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fyrklang – admin</title>
+<style>
+  :root { --bg: #faf6ef; --ink: #2b2925; --muted: #7a7266; --line: #e2d8c5;
+    --l1: #b5c99a; --l2: #f4a261; --l3: #e76f51; --l4: #264653; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 14px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  h1 { font-size: 24px; margin: 0; }
+  h1 a { color: inherit; text-decoration: none; }
+  input, textarea { font: inherit; padding: 8px 10px; border: 1px solid #cfc4b0; border-radius: 8px; background: #fff; width: 100%; }
+  textarea { min-height: 110px; font-size: 14px; }
+  button { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 2px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--bg); }
+  button.danger { border-color: #b3261e; color: #b3261e; }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  tr.click { cursor: pointer; } tr.click:hover { background: #f3ede2; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eee; white-space: nowrap; }
+  .badge.draft { background: #fff3c4; } .badge.soon { background: #dbe9f5; } .badge.live { background: #d9ead3; }
+  .groups { color: var(--muted); font-size: 14px; }
+  .meta { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 14px; }
+  .group { border-left: 8px solid; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fdfbf7; }
+  .group.lv1 { border-color: var(--l1); } .group.lv2 { border-color: var(--l2); } .group.lv3 { border-color: var(--l3); } .group.lv4 { border-color: var(--l4); }
+  .group .words { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .err { color: #b3261e; font-weight: 600; min-height: 1.3em; margin: 8px 0; }
+  .ok { color: #2e7d32; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+  .hint { font-size: 13px; color: var(--muted); }
+  @media (max-width: 560px) { .meta { grid-template-columns: 1fr; } .group .words { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1><a href="/admin">Fyrklang · admin</a></h1><div class="row"><a href="/">Till spelet</a><button id="logout" hidden>Logga ut</button></div></header>
+  <div id="app"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const levelNames = ['', 'Nivå 1 – lättast', 'Nivå 2', 'Nivå 3', 'Nivå 4 – svårast'];
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && path !== '/api/admin/login') { showLogin(); throw new Error('Logga in igen.'); }
+  if (!r.ok) throw new Error(await r.text() || r.statusText);
+  return r.status === 204 ? null : r.json();
+}
+
+async function start() {
+  const me = await api('GET', '/api/admin/me');
+  me ? showList() : showLogin();
+}
+
+function showLogin() {
+  $('#logout').hidden = true;
+  $('#app').innerHTML = `<div class="card" style="max-width:360px">
+    <form id="login"><label for="pw">Adminlösenord</label><input id="pw" type="password" autocomplete="current-password" autofocus>
+    <div class="err" id="err"></div><button class="primary">Logga in</button></form></div>`;
+  $('#login').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('POST', '/api/admin/login', { password: $('#pw').value }); showList(); }
+    catch (err) { $('#err').textContent = err.message; }
+  };
+}
+
+$('#logout').onclick = async () => { await api('POST', '/api/admin/logout'); showLogin(); };
+
+let puzzles = [];
+
+async function showList() {
+  $('#logout').hidden = false;
+  puzzles = await api('GET', '/api/admin/puzzles');
+  const t = today();
+  const rows = puzzles.map(p => {
+    const badge = !p.date ? '<span class="badge draft">Utkast</span>' : p.date > t ? '<span class="badge soon">Kommande</span>' : '<span class="badge live">Publicerad</span>';
+    return `<tr class="click" data-id="${p.id}"><td>${esc(p.date || '–')}</td><td>${esc(p.title) || '<span class="hint">(utan titel)</span>'}<div class="groups">${p.groups.map(g => esc(g.name)).join(' · ')}</div></td><td>${badge}</td></tr>`;
+  }).join('');
+  $('#app').innerHTML = `<div class="row" style="margin-bottom:14px"><button class="primary" id="new">Ny gåta</button>
+    <span class="hint">Spelet visar den senaste gåtan med dagens datum eller tidigare. Utan datum är den ett utkast.</span></div>
+    <div class="card">${puzzles.length ? `<table><tr><th>Datum</th><th>Gåta</th><th></th></tr>${rows}</table>` : '<p class="hint">Inga gåtor än.</p>'}</div>`;
+  $('#new').onclick = () => edit(null);
+  document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => edit(puzzles.find(p => p.id == tr.dataset.id)));
+}
+
+function edit(p) {
+  const nextDate = () => {
+    const dates = puzzles.map(x => x.date).filter(Boolean).sort();
+    const last = dates[dates.length - 1];
+    if (!last || last < today()) return today();
+    const d = new Date(last + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10);
+  };
+  const g = p ? p.groups : [1, 2, 3, 4].map(level => ({ level, name: '', words: ['', '', '', ''] }));
+  $('#app').innerHTML = `<div class="card">
+    <div class="meta">
+      <div><label for="date">Datum (tomt = utkast)</label><input id="date" type="date" value="${esc(p ? p.date || '' : nextDate())}"></div>
+      <div><label for="title">Titel (valfri)</label><input id="title" value="${esc(p?.title)}" placeholder="t.ex. Julspecial"></div>
+    </div>
+    <details ${p ? '' : 'open'}><summary>Klistra in alla fyra grupperna på en gång</summary>
+      <textarea id="paste" placeholder="Fiskar: gädda, abborre, gös, mört&#10;Kortspel: vändtia, chicago, plump, kasino&#10;…  (en grupp per rad, lättast först)"></textarea>
+      <div class="row" style="margin:6px 0 12px"><button id="fill">Fyll i</button><span class="hint">Format: <code>Gruppnamn: ord, ord, ord, ord</code></span></div>
+    </details>
+    ${g.map((grp, i) => `<div class="group lv${grp.level}" data-level="${grp.level}">
+      <label>${levelNames[grp.level]}</label>
+      <input class="gname" value="${esc(grp.name)}" placeholder="Vad har orden gemensamt?">
+      <div class="words">${grp.words.map(w => `<input class="w" value="${esc(w)}" placeholder="ord">`).join('')}</div></div>`).join('')}
+    <div class="err" id="err"></div>
+    <div class="row">
+      <button class="primary" id="save">Spara</button>
+      <button id="cancel">Tillbaka</button>
+      ${p ? `<a href="/?p=${p.id}" target="_blank">Förhandsgranska</a><span style="flex:1"></span><button class="danger" id="del">Radera</button>` : ''}
+    </div></div>`;
+
+  $('#fill').onclick = () => {
+    const lines = $('#paste').value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length !== 4) { $('#err').textContent = 'Klistra in exakt fyra rader.'; return; }
+    const blocks = document.querySelectorAll('.group');
+    lines.forEach((line, i) => {
+      const at = line.indexOf(':');
+      const name = at >= 0 ? line.slice(0, at).trim() : '';
+      const words = (at >= 0 ? line.slice(at + 1) : line).split(',').map(w => w.trim());
+      blocks[i].querySelector('.gname').value = name;
+      blocks[i].querySelectorAll('.w').forEach((inp, j) => inp.value = words[j] || '');
+    });
+    $('#err').textContent = '';
+  };
+  $('#cancel').onclick = showList;
+  $('#save').onclick = async () => {
+    const body = {
+      date: $('#date').value || null,
+      title: $('#title').value,
+      groups: [...document.querySelectorAll('.group')].map(b => ({
+        level: Number(b.dataset.level),
+        name: b.querySelector('.gname').value,
+        words: [...b.querySelectorAll('.w')].map(i => i.value),
+      })),
+    };
+    try {
+      await (p ? api('PUT', `/api/admin/puzzles/${p.id}`, body) : api('POST', '/api/admin/puzzles', body));
+      showList();
+    } catch (e) { $('#err').textContent = e.message; }
+  };
+  if (p) $('#del').onclick = async () => {
+    if (!confirm('Radera gåtan? Det går inte att ångra.')) return;
+    try { await api('DELETE', `/api/admin/puzzles/${p.id}`); showList(); } catch (e) { $('#err').textContent = e.message; }
+  };
+}
+
+start();
+</script>
+</body>
+</html>
