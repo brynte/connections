@@ -39,6 +39,9 @@ struct Puzzle {
     date: Option<NaiveDate>,
     #[serde(default)]
     title: String,
+    /// Obegränsat antal misstag i stället för fyra.
+    #[serde(default)]
+    unlimited: bool,
     groups: Vec<Group>,
 }
 
@@ -185,7 +188,8 @@ struct PlayPuzzle {
     date: Option<NaiveDate>,
     title: String,
     words: Vec<String>,
-    max_mistakes: u8,
+    /// `None` när gåtan har obegränsat antal försök.
+    max_mistakes: Option<u8>,
     /// Sant när admin förhandsgranskar ett utkast eller en kommande gåta.
     preview: bool,
 }
@@ -228,7 +232,7 @@ async fn get_puzzle(
         date: p.date,
         title: p.title.clone(),
         words,
-        max_mistakes: MAX_MISTAKES,
+        max_mistakes: (!p.unlimited).then_some(MAX_MISTAKES),
         preview: !is_public(&p),
     }))
 }
@@ -401,6 +405,8 @@ struct PuzzleIn {
     date: Option<NaiveDate>,
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    unlimited: bool,
     groups: Vec<Group>,
 }
 
@@ -442,6 +448,7 @@ fn clean(input: PuzzleIn) -> ApiResult<PuzzleIn> {
     Ok(PuzzleIn {
         date: input.date,
         title: input.title.trim().to_string(),
+        unlimited: input.unlimited,
         groups,
     })
 }
@@ -476,6 +483,7 @@ async fn admin_create(
         id: store.next_id,
         date: input.date,
         title: input.title,
+        unlimited: input.unlimited,
         groups: input.groups,
     };
     store.next_id += 1;
@@ -505,6 +513,7 @@ async fn admin_update(
         id,
         date: input.date,
         title: input.title,
+        unlimited: input.unlimited,
         groups: input.groups,
     };
     let old = std::mem::replace(&mut store.puzzles[i], new.clone());

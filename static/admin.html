@@ -36,6 +36,8 @@
   .ok { color: #2e7d32; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-bottom: 8px; }
   .hint { font-size: 13px; color: var(--muted); }
+  label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); margin: 0 0 14px; cursor: pointer; }
+  label.check input { width: auto; margin: 0; }
   @media (max-width: 560px) { .meta { grid-template-columns: 1fr; } .group .words { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
@@ -84,7 +86,7 @@ async function showList() {
   const t = today();
   const rows = puzzles.map(p => {
     const badge = !p.date ? '<span class="badge draft">Utkast</span>' : p.date > t ? '<span class="badge soon">Kommande</span>' : '<span class="badge live">Publicerad</span>';
-    return `<tr class="click" data-id="${p.id}"><td>${esc(p.date || '–')}</td><td>${esc(p.title) || '<span class="hint">(utan titel)</span>'}<div class="groups">${p.groups.map(g => esc(g.name)).join(' · ')}</div></td><td>${badge}</td></tr>`;
+    return `<tr class="click" data-id="${p.id}"><td>${esc(p.date || '–')}</td><td>${esc(p.title) || '<span class="hint">(utan titel)</span>'}<div class="groups">${p.groups.map(g => esc(g.name)).join(' · ')}</div></td><td>${badge}${p.unlimited ? ' <span class="badge">Obegränsat</span>' : ''}</td></tr>`;
   }).join('');
   $('#app').innerHTML = `<div class="row" style="margin-bottom:14px"><button class="primary" id="new">Ny gåta</button>
     <span class="hint">Spelet visar den senaste gåtan med dagens datum eller tidigare. Utan datum är den ett utkast.</span></div>
@@ -106,6 +108,7 @@ function edit(p) {
       <div><label for="date">Datum (tomt = utkast)</label><input id="date" type="date" value="${esc(p ? p.date || '' : nextDate())}"></div>
       <div><label for="title">Titel (valfri)</label><input id="title" value="${esc(p?.title)}" placeholder="t.ex. Julspecial"></div>
     </div>
+    <label class="check"><input id="unlimited" type="checkbox" ${p?.unlimited ? 'checked' : ''}> Obegränsat antal försök <span class="hint">(annars fyra misstag)</span></label>
     <details ${p ? '' : 'open'}><summary>Klistra in alla fyra grupperna på en gång</summary>
       <textarea id="paste" placeholder="Fiskar: gädda, abborre, gös, mört&#10;Kortspel: vändtia, chicago, plump, kasino&#10;…  (en grupp per rad, lättast först)"></textarea>
       <div class="row" style="margin:6px 0 12px"><button id="fill">Fyll i</button><span class="hint">Format: <code>Gruppnamn: ord, ord, ord, ord</code></span></div>
@@ -139,6 +142,7 @@ function edit(p) {
     const body = {
       date: $('#date').value || null,
       title: $('#title').value,
+      unlimited: $('#unlimited').checked,
       groups: [...document.querySelectorAll('.group')].map(b => ({
         level: Number(b.dataset.level),
         name: b.querySelector('.gname').value,

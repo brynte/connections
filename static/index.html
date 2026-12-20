@@ -137,18 +137,23 @@ function render() {
   }
   h += '</div>';
   if (S.status === 'playing') {
-    const left = P.max_mistakes - S.mistakes;
-    h += `<div class="lives">Misstag kvar: ${[...Array(P.max_mistakes)].map((_, i) => `<span class="${i < left ? '' : 'gone'}"></span>`).join('')}</div>`;
+    if (P.max_mistakes == null) {
+      h += `<div class="lives">Obegränsat antal försök · Misstag: ${S.mistakes}</div>`;
+    } else {
+      const left = P.max_mistakes - S.mistakes;
+      h += `<div class="lives">Misstag kvar: ${[...Array(P.max_mistakes)].map((_, i) => `<span class="${i < left ? '' : 'gone'}"></span>`).join('')}</div>`;
+    }
     h += `<div class="buttons">
       <button class="act" id="shuffle">Blanda</button>
       <button class="act" id="clear" ${sel.size ? '' : 'disabled'}>Avmarkera</button>
-      <button class="act primary" id="submit" ${sel.size === 4 ? '' : 'disabled'}>Skicka</button></div>`;
+      <button class="act primary" id="submit" ${sel.size === 4 ? '' : 'disabled'}>Skicka</button>
+      ${P.max_mistakes == null ? '<button class="act" id="giveup">Ge upp</button>' : ''}</div>`;
   } else {
     const won = S.status === 'won';
     const headline = won ? (S.mistakes === 0 ? 'Felfritt!' : S.mistakes === 1 ? 'Snyggt!' : 'Klart!') : 'Nästa gång!';
     const grid = resultRows().join('<br>');
     h += `<div class="end"><h2>${headline}</h2>
-      <div>${won ? `Du hittade alla grupper med ${S.mistakes} misstag.` : 'Grupperna du inte hann hitta visas ovan.'}</div>
+      <div>${won ? `Du hittade alla grupper med ${S.mistakes} misstag.` : P.max_mistakes == null ? 'Du gav upp. Svaren visas ovan.' : 'Grupperna du inte hann hitta visas ovan.'}</div>
       <div class="grid">${grid}</div>
       <button class="act" id="share">Dela resultat</button></div>`;
   }
@@ -160,6 +165,7 @@ function render() {
   on('clear', () => { sel.clear(); render(); });
   on('submit', submit);
   on('share', share);
+  on('giveup', giveUp);
   on('reset', e => { e.preventDefault(); localStorage.removeItem(key(P.id)); location.reload(); });
 }
 
@@ -204,7 +210,7 @@ async function submit() {
       await wait(380);
       S.mistakes++;
       toast(res.result === 'one_away' ? 'Ett ord från!' : 'Inte riktigt');
-      if (S.mistakes >= P.max_mistakes) await lose();
+      if (P.max_mistakes != null && S.mistakes >= P.max_mistakes) await lose();
     }
     if (S.status !== 'playing') await finish();
     saveState();
@@ -212,6 +218,14 @@ async function submit() {
   } catch (e) {
     toast(e.message);
   } finally { busy = false; }
+}
+
+async function giveUp() {
+  if (busy || !confirm('Ge upp och visa svaren?')) return;
+  busy = true;
+  try { await lose(); await finish(); saveState(); render(); }
+  catch (e) { toast(e.message); }
+  finally { busy = false; }
 }
 
 async function lose() {
