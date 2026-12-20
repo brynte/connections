@@ -88,6 +88,13 @@ let S = null;      // spelläget: {order, solved, mistakes, guesses, status, lev
 let sel = new Set();
 let busy = false;
 
+// Anonymt spelar-id så att admin kan se en spelares gissningar i följd.
+const player = localStorage.getItem('fyrklang:player') || (() => {
+  const id = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem('fyrklang:player', id);
+  return id;
+})();
+
 function toast(msg, ms = 1600) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
@@ -203,7 +210,7 @@ async function submit() {
   try {
     const tiles = tilesFor(words);
     for (const [i, t] of tiles.entries()) { setTimeout(() => t.classList.add('hop'), i * 70); }
-    const res = await api(`/api/puzzle/${P.id}/guess`, { words });
+    const res = await api(`/api/puzzle/${P.id}/guess`, { words, player });
     await wait(450);
     S.guesses.push(k);
     if (res.result === 'correct') {
@@ -242,7 +249,8 @@ async function lose() {
 
 // När spelet är slut: hämta grupperna, visa de missade och kom ihåg varje ords nivå.
 async function finish() {
-  const groups = await api(`/api/puzzle/${P.id}/reveal`, {});
+  const outcome = S.status === 'won' ? 'won' : P.max_mistakes == null ? 'gave_up' : 'lost';
+  const groups = await api(`/api/puzzle/${P.id}/reveal`, { player, outcome });
   const found = new Set(S.solved.map(g => g.level));
   for (const g of groups) if (!found.has(g.level)) S.solved.push({ ...g, missed: true });
   S.levels = {};

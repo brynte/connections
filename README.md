@@ -9,6 +9,9 @@ Gåtorna läggs in för hand på `/admin`.
   för admin (förhandsgranska via länken i editorn). En gåta med framtida datum publiceras den dagen.
 - Varje gåta har fyra misstag, eller (kryssruta i editorn) obegränsat antal försök, med eller utan en Ge upp-knapp som visar svaren.
 - När spelet är slut visas grupperna i svårighetsordning, eller (val per gåta) som spelaren hittade dem eller i en egen ordning.
+- Gissningar sparas anonymt (slumpat spelar-id per webbläsare) i `guesses.jsonl` bredvid gåtfilen. I admin visar
+  "Gissningar" per gåta statistik, vanligaste felgissningar och varje spelares gissningar, live via SSE.
+  Inloggad admins egna spel räknas inte.
 - Gåtorna sparas i `DATA_FILE` (JSON, standard `data/puzzles.json`). Rätta svar skickas inte till
   webbläsaren förrän spelet är slut; gissningar kontrolleras av servern.
 

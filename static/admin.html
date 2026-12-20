@@ -41,6 +41,29 @@
   select { font: inherit; padding: 6px 8px; border: 1px solid #cfc4b0; border-radius: 8px; background: #fff; }
   label.pos { margin: 0; color: var(--ink); }
   label.pos[hidden] { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 24px; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  h3 { font-size: 15px; margin: 0 0 10px; }
+  .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 14px; }
+  .bar .track { flex: 1; height: 10px; background: #efe8db; border-radius: 99px; overflow: hidden; }
+  .bar .fill { height: 100%; }
+  .bar .nm { width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin: 3px 0; }
+  .chip { font-size: 12px; font-weight: 700; text-transform: uppercase; padding: 3px 7px; border-radius: 6px; }
+  .c1 { background: var(--l1); } .c2 { background: var(--l2); } .c3 { background: var(--l3); color: #fff; } .c4 { background: var(--l4); color: #fff; }
+  .res { font-size: 12px; color: var(--muted); margin-left: 4px; }
+  .res.ok { color: #2e7d32; font-weight: 700; } .res.near { color: #b26a00; font-weight: 700; }
+  .player { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  .player .who { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 4px; }
+  .player.fresh { animation: flash 1.5s ease; }
+  @keyframes flash { from { background: #fff3c4; } }
+  .livedot { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .livedot i { width: 9px; height: 9px; border-radius: 50%; background: #bbb; }
+  .livedot.on i { background: #2e7d32; box-shadow: 0 0 0 3px #2e7d3233; }
+  .count { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  a.glink { font-size: 14px; }
   @media (max-width: 560px) { .meta { grid-template-columns: 1fr; } .group .words { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
@@ -67,7 +90,11 @@ async function start() {
   me ? showList() : showLogin();
 }
 
+let live = null;
+function stopLive() { if (live) { live.close(); live = null; } }
+
 function showLogin() {
+  stopLive();
   $('#logout').hidden = true;
   $('#app').innerHTML = `<div class="card" style="max-width:360px">
     <form id="login"><label for="pw">Adminlösenord</label><input id="pw" type="password" autocomplete="current-password" autofocus>
@@ -84,21 +111,28 @@ $('#logout').onclick = async () => { await api('POST', '/api/admin/logout'); sho
 let puzzles = [];
 
 async function showList() {
+  stopLive();
   $('#logout').hidden = false;
   puzzles = await api('GET', '/api/admin/puzzles');
+  const players = await api('GET', '/api/admin/players');
   const t = today();
   const rows = puzzles.map(p => {
     const badge = !p.date ? '<span class="badge draft">Utkast</span>' : p.date > t ? '<span class="badge soon">Kommande</span>' : '<span class="badge live">Publicerad</span>';
-    return `<tr class="click" data-id="${p.id}"><td>${esc(p.date || '–')}</td><td>${esc(p.title) || '<span class="hint">(utan titel)</span>'}<div class="groups">${p.groups.map(g => esc(g.name)).join(' · ')}</div></td><td>${badge}${p.unlimited ? ' <span class="badge">Obegränsat</span>' : ''}</td></tr>`;
+    return `<tr class="click" data-id="${p.id}"><td>${esc(p.date || '–')}</td><td>${esc(p.title) || '<span class="hint">(utan titel)</span>'}<div class="groups">${p.groups.map(g => esc(g.name)).join(' · ')}</div></td><td>${badge}${p.unlimited ? ' <span class="badge">Obegränsat</span>' : ''}</td>
+      <td class="count"><a class="glink" href="#" data-g="${p.id}">Gissningar</a> (${players[p.id] || 0})</td></tr>`;
   }).join('');
   $('#app').innerHTML = `<div class="row" style="margin-bottom:14px"><button class="primary" id="new">Ny gåta</button>
     <span class="hint">Spelet visar den senaste gåtan med dagens datum eller tidigare. Utan datum är den ett utkast.</span></div>
-    <div class="card">${puzzles.length ? `<table><tr><th>Datum</th><th>Gåta</th><th></th></tr>${rows}</table>` : '<p class="hint">Inga gåtor än.</p>'}</div>`;
+    <div class="card">${puzzles.length ? `<table><tr><th>Datum</th><th>Gåta</th><th></th><th>Spelare</th></tr>${rows}</table>` : '<p class="hint">Inga gåtor än.</p>'}</div>`;
   $('#new').onclick = () => edit(null);
   document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => edit(puzzles.find(p => p.id == tr.dataset.id)));
+  document.querySelectorAll('a.glink').forEach(a => a.onclick = e => {
+    e.preventDefault(); e.stopPropagation(); showGuesses(puzzles.find(p => p.id == a.dataset.g));
+  });
 }
 
 function edit(p) {
+  stopLive();
   const nextDate = () => {
     const dates = puzzles.map(x => x.date).filter(Boolean).sort();
     const last = dates[dates.length - 1];
@@ -129,7 +163,7 @@ function edit(p) {
     <div class="row">
       <button class="primary" id="save">Spara</button>
       <button id="cancel">Tillbaka</button>
-      ${p ? `<a href="/?p=${p.id}" target="_blank">Förhandsgranska</a><span style="flex:1"></span><button class="danger" id="del">Radera</button>` : ''}
+      ${p ? `<a href="/?p=${p.id}" target="_blank">Förhandsgranska</a><a href="#" id="seeg">Gissningar</a><span style="flex:1"></span><button class="danger" id="del">Radera</button>` : ''}
     </div></div>`;
 
   $('#fill').onclick = () => {
@@ -172,10 +206,96 @@ function edit(p) {
       showList();
     } catch (e) { $('#err').textContent = e.message; }
   };
+  if (p) $('#seeg').onclick = e => { e.preventDefault(); showGuesses(p); };
   if (p) $('#del').onclick = async () => {
     if (!confirm('Radera gåtan? Det går inte att ångra.')) return;
     try { await api('DELETE', `/api/admin/puzzles/${p.id}`); showList(); } catch (e) { $('#err').textContent = e.message; }
   };
+}
+
+// ---------- gissningar ----------
+
+const outcomeText = { won: 'Klarade', lost: 'Förlorade', gave_up: 'Gav upp' };
+const resultText = { correct: ['Rätt', 'ok'], one_away: ['Ett från', 'near'], wrong: ['Fel', ''] };
+const nrm = w => w.trim().toLowerCase();
+const timeOf = t => new Date(t).toLocaleString('sv-SE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+async function showGuesses(p) {
+  stopLive();
+  let entries = await api('GET', `/api/admin/puzzles/${p.id}/guesses`);
+  let fresh = null;
+  const draw = () => { renderGuesses(p, entries, fresh); fresh = null; };
+  draw();
+  live = new EventSource(`/api/admin/puzzles/${p.id}/live`);
+  live.onopen = () => $('#livedot')?.classList.add('on');
+  live.onerror = () => $('#livedot')?.classList.remove('on');
+  live.onmessage = ev => { const e = JSON.parse(ev.data); entries.push(e); fresh = e.player; draw(); };
+  // Uppdatera "pågår"/"avbröt" och tiderna även när inget händer.
+  const tick = setInterval(() => { if (!live) return clearInterval(tick); draw(); }, 60000);
+}
+
+function renderGuesses(p, entries, fresh) {
+  const level = {};
+  for (const g of p.groups) for (const w of g.words) level[nrm(w)] = g.level;
+  const groupName = {}; for (const g of p.groups) groupName[g.level] = g.name;
+
+  // Per spelare, i den ordning de började.
+  const players = new Map();
+  for (const e of entries) {
+    if (!players.has(e.player)) players.set(e.player, { n: players.size + 1, guesses: [], outcome: null, first: e.t, last: e.t });
+    const pl = players.get(e.player);
+    pl.last = e.t;
+    if (e.words) pl.guesses.push(e); else pl.outcome = e.result;
+  }
+  const list = [...players.entries()].map(([id, pl]) => {
+    pl.id = id;
+    pl.mistakes = pl.guesses.filter(g => g.result !== 'correct').length;
+    pl.found = pl.guesses.filter(g => g.result === 'correct').map(g => level[nrm(g.words[0])]);
+    if (!pl.outcome && pl.found.length === 4) pl.outcome = 'won';
+    pl.status = pl.outcome || (Date.now() - new Date(pl.last) < 30 * 60000 ? 'playing' : 'left');
+    return pl;
+  });
+
+  const count = st => list.filter(pl => pl.status === st).length;
+  const won = list.filter(pl => pl.status === 'won');
+  const avg = won.length ? (won.reduce((a, pl) => a + pl.mistakes, 0) / won.length).toFixed(1).replace('.', ',') : '–';
+  const stat = (n, t) => `<div class="stat"><b>${n}</b><span>${t}</span></div>`;
+
+  const foundBy = lv => list.filter(pl => pl.found.includes(lv)).length;
+  const bars = p.groups.map(g => {
+    const n = foundBy(g.level), pct = list.length ? Math.round(100 * n / list.length) : 0;
+    return `<div class="bar"><span class="nm">${esc(g.name)}</span><span class="track"><span class="fill c${g.level}" style="display:block;width:${pct}%"></span></span><span class="count">${n} av ${list.length}</span></div>`;
+  }).join('');
+
+  const chips = words => `<span class="chips">${words.map(w => `<span class="chip c${level[nrm(w)] || 0}">${esc(w)}</span>`).join('')}</span>`;
+
+  const wrong = new Map();
+  for (const pl of list) for (const g of pl.guesses) if (g.result !== 'correct') {
+    const k = g.words.map(nrm).sort().join('|');
+    const w = wrong.get(k) || { words: g.words, result: g.result, n: 0 };
+    w.n++; wrong.set(k, w);
+  }
+  const top = [...wrong.values()].sort((a, b) => b.n - a.n).slice(0, 10).map(w =>
+    `<div class="chips">${chips(w.words)}<span class="res ${resultText[w.result][1]}">${resultText[w.result][0]}</span><span class="count">· ${w.n} st</span></div>`).join('');
+
+  const statusText = pl => pl.status === 'playing' ? 'Spelar nu' : pl.status === 'left' ? 'Slutade spela' : outcomeText[pl.status];
+  const rows = [...list].sort((a, b) => new Date(b.last) - new Date(a.last)).map(pl => `
+    <div class="player${pl.id === fresh ? ' fresh' : ''}">
+      <div class="who"><b>Spelare ${pl.n}</b><span class="count">${statusText(pl)} · ${pl.mistakes} misstag · ${timeOf(pl.first)}</span></div>
+      ${pl.guesses.map(g => `<div class="chips">${chips(g.words)}<span class="res ${resultText[g.result][1]}">${resultText[g.result][0]}</span></div>`).join('') || '<span class="hint">Inga gissningar</span>'}
+    </div>`).join('');
+
+  $('#app').innerHTML = `
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div><b>${esc(p.title || p.date || 'Utkast')}</b> <span class="hint">${esc(p.title ? p.date || '' : '')}</span></div>
+      <div class="row"><span class="livedot${live && live.readyState === 1 ? ' on' : ''}" id="livedot"><i></i>Live</span><button id="back">Tillbaka</button></div>
+    </div>
+    <div class="stats">${stat(list.length, 'Spelare')}${stat(count('won'), 'Klarade')}${stat(count('lost'), 'Förlorade')}${stat(count('gave_up'), 'Gav upp')}${stat(count('playing'), 'Spelar nu')}${stat(avg, 'Snitt misstag (klarade)')}</div>
+    <div class="card"><h3>Hittade grupper</h3>${bars}</div>
+    <div class="card"><h3>Vanligaste felgissningar</h3>${top || '<span class="hint">Inga än.</span>'}</div>
+    <div class="card"><h3>Alla spelare</h3>${rows || '<span class="hint">Ingen har spelat än. Nya gissningar dyker upp här direkt.</span>'}
+      <p class="hint">Dina egna spel som inloggad admin räknas inte.</p></div>`;
+  $('#back').onclick = showList;
 }
 
 start();

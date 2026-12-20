@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -18,7 +19,8 @@ use axum::{
 use chrono::NaiveDate;
 use rand::{Rng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, broadcast};
+use tokio_stream::{StreamExt, wrappers::BroadcastStream};
 
 const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const COOKIE: &str = "fk_admin";
@@ -72,6 +74,22 @@ struct AppState {
     secure_cookie: bool,
     sessions: Mutex<HashMap<String, Instant>>,
     login_gate: Mutex<()>,
+    log_path: PathBuf,
+    log: Mutex<Vec<LogEntry>>,
+    live: broadcast::Sender<LogEntry>,
+}
+
+/// En rad i gissningsloggen: en gissning eller ett avslutat spel.
+#[derive(Clone, Serialize, Deserialize)]
+struct LogEntry {
+    t: String,
+    puzzle: u64,
+    /// Slumpat id som webbläsaren skapar; inga namn eller adresser sparas.
+    player: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    words: Option<Vec<String>>,
+    /// correct, one_away, wrong – eller won, lost, gave_up när spelet tar slut.
+    result: String,
 }
 
 type S = Arc<AppState>;
@@ -123,6 +141,14 @@ async fn main() {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
+    let log_path: PathBuf = std::env::var("GUESS_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| path.with_file_name("guesses.jsonl"));
+    let log: Vec<LogEntry> = std::fs::read_to_string(&log_path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
     let state = Arc::new(AppState {
         store: Mutex::new(store),
         path,
@@ -130,6 +156,9 @@ async fn main() {
         secure_cookie: std::env::var("INSECURE_COOKIE").is_err(),
         sessions: Mutex::new(HashMap::new()),
         login_gate: Mutex::new(()),
+        log: Mutex::new(log),
+        log_path,
+        live: broadcast::channel(256).0,
     });
 
     let app = Router::new()
@@ -154,6 +183,9 @@ async fn main() {
             "/api/admin/puzzles/{id}",
             put(admin_update).delete(admin_delete),
         )
+        .route("/api/admin/puzzles/{id}/guesses", get(admin_guesses))
+        .route("/api/admin/puzzles/{id}/live", get(admin_live))
+        .route("/api/admin/players", get(admin_players))
         .with_state(state);
 
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8100".into());
@@ -260,6 +292,64 @@ async fn get_puzzle(
 #[derive(Deserialize)]
 struct GuessIn {
     words: Vec<String>,
+    #[serde(default)]
+    player: String,
+}
+
+#[derive(Deserialize, Default)]
+struct RevealIn {
+    #[serde(default)]
+    player: String,
+    /// won, lost eller gave_up.
+    #[serde(default)]
+    outcome: String,
+}
+
+fn player_id(raw: &str) -> String {
+    let id: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(32)
+        .collect();
+    if id.is_empty() { "okand".into() } else { id }
+}
+
+/// Sparar en rad i loggen och skickar den till öppna adminvyer. Admins egna spel räknas inte.
+async fn record(
+    st: &AppState,
+    headers: &HeaderMap,
+    puzzle: u64,
+    player: &str,
+    words: Option<Vec<String>>,
+    result: &str,
+) {
+    if is_admin(st, headers).await {
+        return;
+    }
+    let e = LogEntry {
+        t: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        puzzle,
+        player: player_id(player),
+        words,
+        result: result.into(),
+    };
+    let mut log = st.log.lock().await;
+    let line = serde_json::to_string(&e).unwrap() + "\n";
+    let written = async {
+        use tokio::io::AsyncWriteExt;
+        let mut f = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&st.log_path)
+            .await?;
+        f.write_all(line.as_bytes()).await
+    }
+    .await;
+    if let Err(err) = written {
+        tracing::error!("kunde inte skriva gissningsloggen: {err}");
+    }
+    log.push(e.clone());
+    let _ = st.live.send(e);
 }
 
 #[derive(Serialize)]
@@ -297,11 +387,15 @@ async fn guess(
             .filter(|w| picked.contains(&norm(w)))
             .count();
         if hits == 4 {
+            record(&st, &headers, id, &g.player, Some(g.words), "correct").await;
             return Ok(Json(GuessOut::Correct { group: grp.clone() }));
         }
         best = best.max(hits);
     }
-    Ok(Json(if best == 3 {
+    let one_away = best == 3;
+    let result = if one_away { "one_away" } else { "wrong" };
+    record(&st, &headers, id, &g.player, Some(g.words), result).await;
+    Ok(Json(if one_away {
         GuessOut::OneAway
     } else {
         GuessOut::Wrong
@@ -312,8 +406,14 @@ async fn reveal(
     State(st): State<S>,
     headers: HeaderMap,
     Path(id): Path<u64>,
+    body: Option<Json<RevealIn>>,
 ) -> ApiResult<Json<Vec<Group>>> {
-    Ok(Json(visible(&st, &headers, id).await?.groups))
+    let p = visible(&st, &headers, id).await?;
+    let r = body.map(|b| b.0).unwrap_or_default();
+    if matches!(r.outcome.as_str(), "won" | "lost" | "gave_up") {
+        record(&st, &headers, id, &r.player, None, &r.outcome).await;
+    }
+    Ok(Json(p.groups))
 }
 
 // ---------- admin ----------
@@ -589,4 +689,54 @@ async fn admin_delete(
         return Err(e);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn admin_guesses(
+    State(st): State<S>,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> ApiResult<Json<Vec<LogEntry>>> {
+    require_admin(&st, &headers).await?;
+    let log = st.log.lock().await;
+    Ok(Json(
+        log.iter().filter(|e| e.puzzle == id).cloned().collect(),
+    ))
+}
+
+/// Antal spelare per gåta, för listan i admin.
+async fn admin_players(
+    State(st): State<S>,
+    headers: HeaderMap,
+) -> ApiResult<Json<HashMap<u64, usize>>> {
+    require_admin(&st, &headers).await?;
+    let log = st.log.lock().await;
+    let mut players: HashMap<u64, HashSet<&str>> = HashMap::new();
+    for e in log.iter() {
+        players.entry(e.puzzle).or_default().insert(&e.player);
+    }
+    Ok(Json(
+        players.into_iter().map(|(k, v)| (k, v.len())).collect(),
+    ))
+}
+
+/// Nya gissningar på en gåta i realtid (server-sent events).
+async fn admin_live(
+    State(st): State<S>,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+) -> ApiResult<Response> {
+    require_admin(&st, &headers).await?;
+    let stream = BroadcastStream::new(st.live.subscribe()).filter_map(move |e| match e {
+        Ok(e) if e.puzzle == id => Some(Ok::<_, std::convert::Infallible>(
+            Event::default().json_data(&e).unwrap(),
+        )),
+        _ => None,
+    });
+    let mut resp = Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response();
+    // nginx ska skicka händelserna direkt i stället för att buffra dem.
+    resp.headers_mut()
+        .insert("X-Accel-Buffering", HeaderValue::from_static("no"));
+    Ok(resp)
 }
