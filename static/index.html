@@ -165,6 +165,8 @@ function render() {
       <button class="act" id="share">Dela resultat</button></div>`;
   }
   g.innerHTML = h;
+  // Inbäddad (t.ex. julenärai.levandevideo.se): berätta för sidan runt när spelet är slut.
+  if (window.parent !== window && S.status !== 'playing') window.parent.postMessage({ fyrklang: S.status, id: P.id }, '*');
 
   g.querySelectorAll('.tile').forEach(b => b.onclick = () => toggle(b.dataset.w));
   const on = (id, f) => { const e = $('#' + id); if (e) e.onclick = f; };
